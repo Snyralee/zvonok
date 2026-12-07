@@ -27,7 +27,7 @@
           "version": "1.0.0",
           "buildVersion": "1",
           "date": "2026-12-07T06:48:11Z",
-          "localizedDescription": "Bell 1.0 beta 1 — the first public build.\n\nThis is a beta. It has been tested on a real device only on iOS 16 (iPhone X).\nOn iOS 18 and iOS 26 it has only been built and tested in simulators in CI.\n\n• Home screen widgets (small, medium, large) and Lock Screen widgets.\n• Live Activity with a timer to the bell; Shortcuts actions to start, stop and update it.\n• Today, Week, an editor for bells, lessons and one-day changes, History of 20 versions.\n• Lesson notifications, light and dark themes with six accent colors, English and Russian.\n• Schedule from two JSON files: see the README (https://github.com/Snyralee/zvonok#schedule-files).\n\nKnown issue: on some devices Lock Screen widgets may not appear; this will be fixed in the next version.",
+          "localizedDescription": "Bell 1.0 beta 1 — the first public build.\n\nThis is a beta. It has been tested on a real device only on iOS 16 (iPhone X).\nOn iOS 18 and iOS 26 it has only been built and tested in simulators in CI.\n\n• Home screen widgets (small, medium, large) and Lock Screen widgets.\n• Live Activity with a timer to the bell; Shortcuts actions to start, stop and update it.\n• Today, Week, an editor for bells, lessons and one-day changes, History of 20 versions.\n• Lesson notifications, light and dark themes with six accent colors, English and Russian.\n• Schedule from two JSON files: see the README (https://github.com/Snyralee/zvonok#schedule-files).",
           "downloadURL": "https://github.com/Snyralee/zvonok/releases/download/v1.0.0-beta.1/Zvonok.ipa",
           "size": 1534143,
           "minOSVersion": "16.0"
