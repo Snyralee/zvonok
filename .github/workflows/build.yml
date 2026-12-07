@@ -1,0 +1,339 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build .ipa
+    runs-on: macos-26
+    outputs:
+      version: ${{ steps.app.outputs.version }}
+      build: ${{ steps.app.outputs.build }}
+      size: ${{ steps.app.outputs.size }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Archive (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Zvonok.xcodeproj \
+            -scheme Zvonok \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Zvonok.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            | tee build-log.txt | xcbeautify --renderer github-actions || \
+          { echo "::error::xcodebuild failed"; grep -E "error:|BUILD FAILED" build-log.txt | head -50; exit 1; }
+
+      # AltStore reads the App Group list from the entitlements inside the binary.
+      # Unsigned builds have none, so we sign ad hoc with our entitlements;
+      # on install AltStore re-signs everything with its own certificate.
+      - name: Ad-hoc sign with entitlements
+        run: |
+          APP=build/Zvonok.xcarchive/Products/Applications/Zvonok.app
+          APPEX="$APP/PlugIns/ZvonokWidgets.appex"
+          test -d "$APPEX" || { echo "::error::widget extension not embedded"; exit 1; }
+          codesign --force --sign - --timestamp=none --entitlements Widgets/ZvonokWidgets.entitlements "$APPEX"
+          codesign --force --sign - --timestamp=none --entitlements App/Zvonok.entitlements "$APP"
+          echo "--- app entitlements"; codesign -d --entitlements - --xml "$APP" | plutil -p - || true
+          echo "--- widget entitlements"; codesign -d --entitlements - --xml "$APPEX" | plutil -p - || true
+          echo "--- bundle contents"; ls "$APP"; ls "$APPEX"
+          echo "--- localizations"; find "$APP" -name "*.lproj" -maxdepth 2
+          plutil -p "$APP/Info.plist"
+
+      - name: Package .ipa
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/Zvonok.xcarchive/Products/Applications/Zvonok.app build/ipa/Payload/
+          cd build/ipa && zip -qry ../Zvonok.ipa Payload
+          ls -la ../Zvonok.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zvonok-ipa
+          path: build/Zvonok.ipa
+          if-no-files-found: error
+
+      - name: App version
+        id: app
+        run: |
+          PLIST=build/Zvonok.xcarchive/Products/Applications/Zvonok.app/Info.plist
+          VERSION=$(plutil -extract CFBundleShortVersionString raw "$PLIST")
+          BUILD=$(plutil -extract CFBundleVersion raw "$PLIST")
+          SIZE=$(stat -f %z build/Zvonok.ipa)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "Bell $VERSION ($BUILD), $SIZE bytes"
+
+      # A tag v1.2.3 must match the app version; v1.2.3-beta.1 is a pre-release of 1.2.3.
+      - name: Check tag against the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          [ "${TAG%%-*}" = "${{ steps.app.outputs.version }}" ] || {
+            echo "::error::tag $GITHUB_REF_NAME does not match MARKETING_VERSION ${{ steps.app.outputs.version }}"; exit 1; }
+
+      - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          NOTES=".github/release-notes/$GITHUB_REF_NAME.md"
+          if [ -f "$NOTES" ]; then cp "$NOTES" build/release-notes.md; else echo "Bell ${{ steps.app.outputs.version }}" > build/release-notes.md; fi
+
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Bell ${{ github.ref_name }}
+          body_path: build/release-notes.md
+          # A tag with a suffix (v1.0.0-beta.1) is a pre-release.
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: build/Zvonok.ipa
+
+  # The AltStore source (altstore/source.json on main) gets the new version, its .ipa link and size.
+  altstore-source:
+    name: Update AltStore source
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Add the release to source.json
+        run: |
+          git fetch --depth=1 origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git show "$GITHUB_REF_NAME:.github/release-notes/$GITHUB_REF_NAME.md" > release-notes.md 2>/dev/null || true
+          python3 scripts/update_source.py \
+            --version "${{ needs.build.outputs.version }}" \
+            --build "${{ needs.build.outputs.build }}" \
+            --size "${{ needs.build.outputs.size }}" \
+            --url "https://github.com/${{ github.repository }}/releases/download/$GITHUB_REF_NAME/Zvonok.ipa" \
+            --notes release-notes.md
+          rm -f release-notes.md
+
+      # A push with GITHUB_TOKEN does not start another workflow run.
+      - name: Commit to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add altstore/source.json
+          git diff --cached --quiet && { echo "source.json unchanged"; exit 0; }
+          git commit -m "AltStore source: $GITHUB_REF_NAME"
+          for TRY in 1 2 3; do
+            git push origin HEAD:main && exit 0
+            git pull --rebase origin main
+          done
+          exit 1
+
+  test:
+    # Spec §1.3 item 5, stage 8: tests and screenshots on two simulators — iOS 26 and iOS 18
+    # (if the image has no iOS 18, the closest one below 26; the log shows what was picked).
+    name: Tests and screenshots (iOS ${{ matrix.ios }})
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        ios: [26, 18]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      # The macos-26 image only has iOS 26.x runtimes: iOS 18 is downloaded (several GB, ~5–10 minutes).
+      - name: Install iOS ${{ matrix.ios }} runtime if missing
+        if: matrix.ios != 26
+        timeout-minutes: 30
+        continue-on-error: true
+        run: |
+          if xcrun simctl list runtimes | grep -q "iOS ${{ matrix.ios }}\."; then
+            echo "iOS ${{ matrix.ios }} runtime is already installed"
+          else
+            for V in 18.6 18.5 18.4; do
+              echo "Downloading iOS $V runtime"
+              if xcodebuild -downloadPlatform iOS -buildVersion "$V"; then break; fi
+            done
+          fi
+          xcrun simctl list runtimes
+
+      - name: Pick simulator
+        id: sim
+        run: |
+          xcrun simctl list runtimes
+          # A runtime without a device: create an iPhone.
+          python3 - "${{ matrix.ios }}" <<'PY'
+          import json, subprocess, sys
+          wanted = int(sys.argv[1])
+          runtimes = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "-j"]))["runtimes"]
+          devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))["devices"]
+          for runtime in runtimes:
+              if not runtime.get("isAvailable") or not runtime["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-"):
+                  continue
+              if int(runtime["version"].split(".")[0]) != wanted:
+                  continue
+              if any(d["name"].startswith("iPhone") for d in devices.get(runtime["identifier"], [])):
+                  continue
+              types = [t for t in runtime.get("supportedDeviceTypes", []) if t["name"].startswith("iPhone")]
+              plain = [t for t in types if t["name"].replace("iPhone ", "").isdigit()]
+              chosen = (plain or types)[-1]
+              print("Creating", chosen["name"], "on", runtime["identifier"])
+              subprocess.check_call(["xcrun", "simctl", "create", chosen["name"], chosen["identifier"], runtime["identifier"]])
+          PY
+          python3 - "${{ matrix.ios }}" <<'PY' >> "$GITHUB_OUTPUT"
+          import json, re, subprocess, sys
+          wanted = int(sys.argv[1])
+          devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))["devices"]
+          options = []
+          for runtime, items in devices.items():
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not m:
+                  continue
+              version = (int(m.group(1)), int(m.group(2)))
+              for d in items:
+                  if not d["name"].startswith("iPhone"):
+                      continue
+                  plain = re.fullmatch(r"iPhone \d+", d["name"]) is not None
+                  number = int((re.search(r"\d+", d["name"]) or [0])[0]) if re.search(r"\d+", d["name"]) else 0
+                  options.append((version, plain, number, d["udid"], d["name"]))
+          exact = [o for o in options if o[0][0] == wanted]
+          if not exact and wanted < 26:
+              older = [o for o in options if o[0][0] < 26]
+              if older:
+                  best_major = max(o[0][0] for o in older)
+                  exact = [o for o in older if o[0][0] == best_major]
+          if not exact:
+              exact = options
+          best = max(exact)
+          print(f"Wanted iOS {wanted}: using {best[4]} iOS {best[0][0]}.{best[0][1]}", file=sys.stderr)
+          print(f"udid={best[3]}")
+          print(f"name={best[4]}")
+          print(f"version={best[0][0]}.{best[0][1]}")
+          PY
+          cat "$GITHUB_OUTPUT"
+
+      - name: String catalogs (ru/en translated)
+        run: python3 scripts/check_strings.py
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project Zvonok.xcodeproj \
+            -scheme Zvonok \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee test-log.txt | xcbeautify --renderer github-actions
+
+      - name: Test failures
+        if: failure()
+        run: grep -E "error:|failed|XCTAssert" test-log.txt | head -100 || true
+
+      - name: All strings from code are in the catalog
+        if: always()
+        run: python3 scripts/check_strings.py build/DerivedData
+
+      - name: Build UI tests
+        run: |
+          set -o pipefail
+          # "Sign to run locally": the simulator needs entitlements (App Group for the widgets).
+          xcodebuild build-for-testing \
+            -project Zvonok.xcodeproj \
+            -scheme ZvonokScreenshots \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/DerivedDataUI \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
+            | tee ui-build-log.txt | xcbeautify --renderer github-actions
+
+      - name: Boot simulator, fixed status bar
+        run: |
+          UDID=${{ steps.sim.outputs.udid }}
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl status_bar "$UDID" override --time "11:13" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+
+      - name: Screenshots — app and widget previews
+        # Normally ~5 minutes; a hung simulator must not hold the job for half an hour.
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          mkdir -p build/screenshots
+          TEST_RUNNER_SCREENSHOT_DIR="$PWD/build/screenshots" \
+          TEST_RUNNER_SCREENSHOT_PREFIX="ios${{ steps.sim.outputs.version }}" \
+          xcodebuild test-without-building \
+            -project Zvonok.xcodeproj \
+            -scheme ZvonokScreenshots \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/DerivedDataUI \
+            -only-testing:ZvonokUITests/AppScreenshotTests \
+            -resultBundlePath build/ui-app.xcresult \
+            | tee ui-test-log.txt | xcbeautify --renderer github-actions
+
+      - name: Screenshots — home screen widgets (best effort)
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          UDID=${{ steps.sim.outputs.udid }}
+          for THEME in light dark; do
+            xcrun simctl ui "$UDID" appearance "$THEME"
+            SKIP_ADD=0; [ "$THEME" = dark ] && SKIP_ADD=1
+            TEST_RUNNER_SCREENSHOT_DIR="$PWD/build/screenshots" \
+            TEST_RUNNER_SCREENSHOT_PREFIX="ios${{ steps.sim.outputs.version }}" \
+            TEST_RUNNER_HOME_THEME="$THEME" \
+            TEST_RUNNER_HOME_SKIP_ADD="$SKIP_ADD" \
+            xcodebuild test-without-building \
+              -project Zvonok.xcodeproj \
+              -scheme ZvonokScreenshots \
+              -destination "id=$UDID" \
+              -derivedDataPath build/DerivedDataUI \
+              -only-testing:ZvonokUITests/HomeScreenScreenshotTests \
+              -resultBundlePath "build/ui-home-$THEME.xcresult" \
+              | xcbeautify --renderer github-actions || true
+          done
+
+      - name: Collect screenshots
+        if: always()
+        run: |
+          mkdir -p build/screenshots
+          for R in build/*.xcresult; do
+            [ -d "$R" ] || continue
+            xcrun xcresulttool export attachments --path "$R" --output-path "build/screenshots/xcresult-$(basename "$R" .xcresult)" || true
+          done
+          ls -la build/screenshots || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-ios${{ matrix.ios }}
+          path: build/screenshots
+          if-no-files-found: warn

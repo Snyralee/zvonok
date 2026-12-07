@@ -1,0 +1,66 @@
+{
+  "type": "lessons",
+  "version": 1,
+  "title": "10Б",
+  "subjects": {
+    "phys": { "name": "Физика", "short": "Ф", "symbol": "atom" },
+    "alg": { "name": "Алгебра", "short": "А", "symbol": "function" },
+    "geom": { "name": "Геометрия", "short": "Г" },
+    "eng": { "name": "Английский", "short": "En", "room": "194/260", "symbol": "globe" },
+    "pe": { "name": "Физ-ра", "room": "спортзал" },
+    "rus": { "name": "Русский", "room": "105" },
+    "lit": { "name": "Литература", "room": "105" },
+    "hist": { "name": "История", "room": "208" },
+    "bio": { "name": "Биология", "room": "301" }
+  },
+  "week": {
+    "mon": [
+      { "n": 0, "subject": "Разговоры о важном", "room": "105" },
+      { "n": 1, "subject": "rus" },
+      { "n": 2, "subject": "lit" },
+      { "n": 3, "subject": "phys", "room": "312" },
+      { "n": 4, "subject": "alg", "room": "214", "note": "контрольная" },
+      { "n": 6, "subject": "eng" }
+    ],
+    "tue": [ "alg", "alg", "phys", null, "pe" ],
+    "wed": [ "hist", "rus", "geom", "eng", "bio", "lit" ],
+    "thu": [
+      { "n": 0, "subject": "Проектная работа", "room": "105" },
+      "phys",
+      "phys",
+      "alg",
+      "hist",
+      "pe"
+    ],
+    "fri": [ "lit", "rus", "geom", "bio", "eng" ],
+    "sat": []
+  },
+  "changes": [
+    {
+      "date": "2026-12-14",
+      "lessons": [
+        { "n": 3, "action": "replace", "subject": "Химия", "room": "301" },
+        { "n": 6, "action": "cancel" },
+        { "n": 8, "action": "add", "subject": "Классный час", "start": "14:55", "end": "15:35", "room": "105" }
+      ]
+    },
+    {
+      "date": "2026-12-15",
+      "bellsPreset": "Сокращённый"
+    },
+    { "date": "2026-12-18", "cancelDay": true },
+    {
+      "date": "2026-12-22",
+      "bells": [
+        { "n": 1, "start": "10:00", "end": "10:40" },
+        { "n": 2, "start": "10:50", "end": "11:30" },
+        { "n": 3, "start": "11:40", "end": "12:20" },
+        { "n": 4, "start": "12:30", "end": "13:10" },
+        { "n": 5, "start": "13:20", "end": "14:00" }
+      ],
+      "lessons": [
+        { "n": 2, "action": "room", "room": "401" }
+      ]
+    }
+  ]
+}

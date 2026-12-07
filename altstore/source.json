@@ -1,0 +1,35 @@
+{
+  "name": "Bell",
+  "identifier": "com.snyralee.zvonok.source",
+  "subtitle": "School timetable widgets",
+  "description": "Bell shows the current lesson, time to the bell and the next lesson in widgets, a Live Activity and notifications. The schedule comes from two JSON files you write once.",
+  "iconURL": "https://raw.githubusercontent.com/Snyralee/zvonok/main/docs/images/icon.png",
+  "website": "https://github.com/Snyralee/zvonok",
+  "tintColor": "#8B6CEF",
+  "apps": [
+    {
+      "name": "Bell",
+      "bundleIdentifier": "com.snyralee.zvonok",
+      "developerName": "Snyralee",
+      "subtitle": "The current lesson and time to the bell",
+      "localizedDescription": "School timetable on your home screen: the current lesson, time to the bell and what's next.\n\n• Home screen widgets (small, medium, large) and Lock Screen widgets\n• Live Activity with a timer to the bell\n• Today, Week and an editor for one-day changes\n• Lesson notifications\n• Shortcuts actions\n• English and Russian\n\nThe schedule comes from two JSON files: bells.json and lessons.json. How to write them: https://github.com/Snyralee/zvonok#schedule-files",
+      "iconURL": "https://raw.githubusercontent.com/Snyralee/zvonok/main/docs/images/icon.png",
+      "tintColor": "#8B6CEF",
+      "category": "education",
+      "screenshots": [
+        "https://raw.githubusercontent.com/Snyralee/zvonok/main/docs/images/en-today.png",
+        "https://raw.githubusercontent.com/Snyralee/zvonok/main/docs/images/en-week.png",
+        "https://raw.githubusercontent.com/Snyralee/zvonok/main/docs/images/en-editor.png",
+        "https://raw.githubusercontent.com/Snyralee/zvonok/main/docs/images/en-settings.png"
+      ],
+      "versions": [],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}

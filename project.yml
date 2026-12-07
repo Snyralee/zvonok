@@ -1,0 +1,113 @@
+name: Zvonok
+
+options:
+  bundleIdPrefix: com.snyralee
+  developmentLanguage: en
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+
+targets:
+  Zvonok:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Shared
+      - path: Examples
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.snyralee.zvonok
+        PRODUCT_NAME: Zvonok
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/Zvonok.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: ZvonokWidgets
+
+  ZvonokWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Shared
+        excludes:
+          # Starting and updating the Live Activity happens only in the app.
+          - "Compat/LiveActivityCompat.swift"
+          # Liquid Glass in the app (tab bar, card, buttons) is app-only.
+          - "Compat/AppCompat.swift"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.snyralee.zvonok.widgets
+        PRODUCT_NAME: ZvonokWidgets
+        INFOPLIST_FILE: Widgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Widgets/ZvonokWidgets.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+
+  ZvonokTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+      - path: Shared
+      - path: Examples
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.snyralee.zvonok.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+  # Screenshots for acceptance (spec §1.3 item 5, stage 8): UI tests on a simulator. Not part of the .ipa.
+  ZvonokUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Zvonok
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.snyralee.zvonok.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Zvonok
+
+schemes:
+  Zvonok:
+    build:
+      targets:
+        Zvonok: all
+        ZvonokTests: [test]
+    test:
+      config: Debug
+      targets:
+        - ZvonokTests
+    archive:
+      config: Release
+  ZvonokScreenshots:
+    build:
+      targets:
+        Zvonok: all
+        ZvonokUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - ZvonokUITests
